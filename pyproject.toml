@@ -38,7 +38,7 @@ dev = [
     "ruff>=0.17,<1",
     "pytest>=9.2,<10",
     "pytest-cov>=7.1,<8",
-    "ty>=0.0.107,<1",
+    "ty>=1.2,<2",
     "prek>=0.5,<1",
 ]
 reference = ["beautifulsoup4>=4.15,<5", "playwright>=1.65.2,<2"]
