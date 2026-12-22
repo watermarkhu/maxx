@@ -305,6 +305,19 @@ def _sort_nodes(nodes: list[Node]) -> list[Node]:
     return sorted(nodes, key=lambda node: node.start_point)
 
 
+def _append_member_comment(
+    pending_comments: list[Node], comment_node: Node, *, docstring_before: bool
+) -> None:
+    """Accumulate consecutive member comment nodes, resetting across blank lines in before-mode."""
+    if (
+        docstring_before
+        and pending_comments
+        and comment_node.start_point.row > pending_comments[-1].end_point.row + 1
+    ):
+        pending_comments.clear()
+    pending_comments.append(comment_node)
+
+
 class _TextNode:
     """A minimal node-like wrapper to build an ``Expr`` from raw text."""
 
@@ -528,42 +541,53 @@ class FileParser(object):
                         property_kwargs[key] = AccessKind.private
 
             prop = None
-            docstring = None
+            pending_comments: list[Node] = []
             properties_items = _sort_nodes(property_captures.get("properties_items", []))
             for properties_node in properties_items:
                 if properties_node.type == "comment":
-                    docstring = self._comment_docstring(properties_node)
-                    if not docstring:
-                        continue
-                    if not config.docstring_before_properties and prop is not None:
-                        # Attach docstring to previous property
-                        prop.docstring = docstring
+                    _append_member_comment(
+                        pending_comments,
+                        properties_node,
+                        docstring_before=config.docstring_before_properties,
+                    )
                     continue
 
-                property_captures = PROPERTY_QUERY.captures(properties_node)
+                if not config.docstring_before_properties and prop is not None and pending_comments:
+                    self._attach_member_comments(prop, pending_comments)
+                    pending_comments = []
+
+                prop_before_doc = (
+                    self._comment_docstring(pending_comments)
+                    if config.docstring_before_properties and pending_comments
+                    else None
+                )
+                pending_comments = []
+
+                prop_captures = PROPERTY_QUERY.captures(properties_node)
 
                 prop = Property(
-                    self._first_from_capture(property_captures, "name"),
-                    dimensions=self._decode_from_capture(property_captures, "dimensions")
-                    if "dimensions" in property_captures
+                    self._first_from_capture(prop_captures, "name"),
+                    dimensions=self._decode_from_capture(prop_captures, "dimensions")
+                    if "dimensions" in prop_captures
                     else None,
-                    type=Expr(property_captures["type"], self.encoding)
-                    if "type" in property_captures
+                    type=Expr(prop_captures["type"], self.encoding)
+                    if "type" in prop_captures
                     else None,
-                    validators=Expr(property_captures["validators"], self.encoding)
-                    if "validators" in property_captures
+                    validators=Expr(prop_captures["validators"], self.encoding)
+                    if "validators" in prop_captures
                     else None,
-                    default=Expr(property_captures["default"], self.encoding)
-                    if "default" in property_captures
+                    default=Expr(prop_captures["default"], self.encoding)
+                    if "default" in prop_captures
                     else None,
-                    docstring=docstring
-                    if docstring is not None and config.docstring_before_properties
-                    else None,
+                    docstring=prop_before_doc,
                     parent=object,
                     node=properties_node,
                     **property_kwargs,
                 )
                 object.members[prop.name] = prop
+
+            if not config.docstring_before_properties and prop is not None and pending_comments:
+                self._attach_member_comments(prop, pending_comments)
 
         for method_captures in [
             METHODS_QUERY.captures(n) for n in _sort_nodes(captures.get("methods", []))
@@ -704,17 +728,27 @@ class FileParser(object):
             if not arguments_items:
                 continue
 
-            argument = None
-            docstring = None
+            argument: Argument | None = None
+            pending_comments: list[Node] = []
             for arglist_node in arguments_items:
                 if arglist_node.type == "comment":
-                    docstring = self._comment_docstring(arglist_node)
-                    if not docstring:
-                        continue
-                    if not config.docstring_before_arguments and argument is not None:
-                        # Attach docstring to previous argument
-                        argument.docstring = docstring
+                    _append_member_comment(
+                        pending_comments,
+                        arglist_node,
+                        docstring_before=config.docstring_before_arguments,
+                    )
                     continue
+
+                if (
+                    not config.docstring_before_arguments
+                    and argument is not None
+                    and pending_comments
+                ):
+                    self._attach_member_comments(argument, pending_comments)
+                    pending_comments = []
+
+                before_comments = pending_comments if config.docstring_before_arguments else []
+                pending_comments = []
 
                 # Name-value arguments from class properties: `opts.?Class.path`
                 # The class path is stored as a single-element Expr so that
@@ -733,8 +767,8 @@ class FileParser(object):
                         [_TextNode(class_path.encode(self.encoding))],  # ty: ignore[invalid-argument-type]
                         self.encoding,
                     )
-                    if docstring is not None and config.docstring_before_arguments:
-                        argument.docstring = docstring
+                    if before_comments:
+                        self._attach_member_comments(argument, before_comments)
                     continue
 
                 capture_argument = PROPERTY_QUERY.captures(arglist_node)
@@ -758,8 +792,8 @@ class FileParser(object):
                         argument.kind = ArgumentKind.positional_only
 
                 # Attach pending docstring if in before mode
-                if docstring is not None and config.docstring_before_arguments:
-                    argument.docstring = docstring
+                if before_comments:
+                    self._attach_member_comments(argument, before_comments)
 
                 if "dimensions" in capture_argument:
                     argument.dimensions = self._decode_from_capture(capture_argument, "dimensions")
@@ -772,6 +806,9 @@ class FileParser(object):
 
                 if "default" in capture_argument:
                     argument.default = Expr(capture_argument["default"], self.encoding)
+
+            if not config.docstring_before_arguments and argument is not None and pending_comments:
+                self._attach_member_comments(argument, pending_comments)
 
         object.arguments = Arguments(*list(arguments.values()))
         if returns:
@@ -827,6 +864,12 @@ class FileParser(object):
             return decoded[0]
         else:
             return ""
+
+    def _attach_member_comments(self, target: Property | Argument, comments: list[Node]) -> None:
+        """Attach accumulated comment nodes as a docstring on a property or argument."""
+        doc = self._comment_docstring(comments, parent=target)
+        if doc is not None:
+            target.docstring = doc
 
     def _comment_docstring(
         self, nodes: list[Node] | Node | None, parent: Any = None

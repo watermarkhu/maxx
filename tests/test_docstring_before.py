@@ -125,3 +125,122 @@ class TestDocstringBefore:
         assert isinstance(enum2, Enumeration)
         assert enum2.docstring is not None
         assert "Second enumeration member docstring" in enum2.docstring.value
+
+    def test_docstring_before_does_not_leak_and_preserves_multiline(self, tmp_path):
+        """Preceding comments must not leak onto undocumented items and must keep all lines."""
+        src = tmp_path / "CommentLeakTest.m"
+        src.write_text(
+            "classdef CommentLeakTest\n"
+            "    properties\n"
+            "        % Section banner\n"
+            "\n"
+            "        % Line one of Prop1\n"
+            "        % Line two of Prop1\n"
+            "        Prop1\n"
+            "        Prop2\n"
+            "    end\n"
+            "    methods\n"
+            "        function obj = CommentLeakTest(a, b, opts, extra)\n"
+            "            arguments\n"
+            "                % Argument banner\n"
+            "\n"
+            "                % Arg a line 1\n"
+            "                % Arg a line 2\n"
+            "                a double\n"
+            "                b double\n"
+            "                % Class-property options doc\n"
+            "                opts.?MyOpts\n"
+            "                extra.?OtherOpts\n"
+            "            end\n"
+            "        end\n"
+            "    end\n"
+            "end\n",
+            encoding="utf-8",
+        )
+
+        config = ParserConfig(
+            docstring_before_properties=True,
+            docstring_before_arguments=True,
+        )
+        cls = FileParser(src).parse(config=config)
+        assert isinstance(cls, Class)
+
+        prop1 = cls.members["Prop1"]
+        prop2 = cls.members["Prop2"]
+        assert isinstance(prop1, Property)
+        assert isinstance(prop2, Property)
+        assert prop1.docstring is not None
+        assert prop1.docstring.value == "Line one of Prop1\nLine two of Prop1"
+        assert prop1.docstring.parent is prop1
+        assert prop2.docstring is None
+
+        ctor = cls.members["CommentLeakTest"]
+        assert isinstance(ctor, Function)
+        arg_a = ctor.arguments["a"]
+        arg_b = ctor.arguments["b"]
+        assert arg_a.docstring is not None
+        assert arg_a.docstring.value == "Arg a line 1\nArg a line 2"
+        assert arg_a.docstring.parent is arg_a
+        assert arg_b.docstring is None
+
+        arg_opts = ctor.arguments["opts"]
+        arg_extra = ctor.arguments["extra"]
+        assert arg_opts.docstring is not None
+        assert arg_opts.docstring.value == "Class-property options doc"
+        assert arg_opts.docstring.parent is arg_opts
+        assert arg_extra.docstring is None
+
+    def test_docstring_after_preserves_multiline(self, tmp_path):
+        """Multi-line comments after a property or argument keep all consecutive lines."""
+        src = tmp_path / "MultilineAfterTest.m"
+        src.write_text(
+            "classdef MultilineAfterTest\n"
+            "    properties\n"
+            "        Prop1 % Prop line 1\n"
+            "        % Prop line 2\n"
+            "        Prop2 %#ok<INUSD>\n"
+            "        Prop3 % Trailing prop doc\n"
+            "    end\n"
+            "    methods\n"
+            "        function obj = MultilineAfterTest(a, b, c)\n"
+            "            arguments\n"
+            "                a double % Arg line 1\n"
+            "                % Arg line 2\n"
+            "                b double %#ok<INUSD>\n"
+            "                c double % Trailing arg doc\n"
+            "            end\n"
+            "        end\n"
+            "    end\n"
+            "end\n",
+            encoding="utf-8",
+        )
+
+        cls = FileParser(src).parse(config=ParserConfig())
+        assert isinstance(cls, Class)
+
+        prop1 = cls.members["Prop1"]
+        prop2 = cls.members["Prop2"]
+        prop3 = cls.members["Prop3"]
+        assert isinstance(prop1, Property)
+        assert isinstance(prop2, Property)
+        assert isinstance(prop3, Property)
+        assert prop1.docstring is not None
+        assert prop1.docstring.value == "Prop line 1\nProp line 2"
+        assert prop1.docstring.parent is prop1
+        assert prop2.docstring is None
+        assert prop3.docstring is not None
+        assert prop3.docstring.value == "Trailing prop doc"
+        assert prop3.docstring.parent is prop3
+
+        ctor = cls.members["MultilineAfterTest"]
+        assert isinstance(ctor, Function)
+        arg_a = ctor.arguments["a"]
+        arg_b = ctor.arguments["b"]
+        arg_c = ctor.arguments["c"]
+        assert arg_a.docstring is not None
+        assert arg_a.docstring.value == "Arg line 1\nArg line 2"
+        assert arg_a.docstring.parent is arg_a
+        assert arg_b.docstring is None
+        assert arg_c.docstring is not None
+        assert arg_c.docstring.value == "Trailing arg doc"
+        assert arg_c.docstring.parent is arg_c
