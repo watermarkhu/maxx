@@ -586,3 +586,115 @@ class TestNamespaceAtRelativeRoot:
         # Must not raise, and the namespace folder's parent is the (non-namespace) root.
         assert resolver.is_in_namespace is False
         assert resolver.is_namespace is True
+
+
+class TestClassFolderInheritance:
+    """Classes and ClassFolders inheriting from a @ClassFolder resolve MRO and members."""
+
+    @staticmethod
+    def _write(path: Path, content: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    def test_class_and_classfolder_inherit_from_classfolder(self, tmp_path):
+        """Both Class and ClassFolder subclasses inherit properties and separate-file methods."""
+        self._write(
+            tmp_path / "+pkg" / "@BaseFolder" / "BaseFolder.m",
+            "classdef BaseFolder < handle\n"
+            "    properties\n"
+            "        BaseProp\n"
+            "    end\n"
+            "    methods\n"
+            "        function inlineMethod(obj)\n"
+            "        end\n"
+            "    end\n"
+            "end\n",
+        )
+        self._write(
+            tmp_path / "+pkg" / "@BaseFolder" / "externalMethod.m",
+            "function externalMethod(obj)\nend\n",
+        )
+        self._write(
+            tmp_path / "+pkg" / "ChildClass.m",
+            "classdef ChildClass < pkg.BaseFolder\n"
+            "    properties\n"
+            "        ChildProp\n"
+            "    end\n"
+            "end\n",
+        )
+        self._write(
+            tmp_path / "+pkg" / "@ChildFolder" / "ChildFolder.m",
+            "classdef ChildFolder < pkg.BaseFolder\n"
+            "    properties\n"
+            "        FolderProp\n"
+            "    end\n"
+            "end\n",
+        )
+
+        collection = PathsCollection([tmp_path], recursive=True, working_directory=tmp_path)
+
+        base = collection.get_member("pkg.BaseFolder")
+        assert isinstance(base, ClassFolder)
+        # Unresolved built-in base `handle` must not appear as None in resolved_bases.
+        assert base.bases == ["handle"]
+        assert base.resolved_bases == []
+        assert base.mro() == []
+
+        child = collection.get_member("pkg.ChildClass")
+        assert isinstance(child, Class)
+        assert len(child.mro()) == 1
+        assert child.mro()[0] is base.classfile
+        assert "BaseProp" in child.inherited_members
+        assert "inlineMethod" in child.inherited_members
+        assert "externalMethod" in child.inherited_members
+        assert "BaseProp" in child.all_members
+        assert "externalMethod" in child.all_members
+
+        child_folder = collection.get_member("pkg.ChildFolder")
+        assert isinstance(child_folder, ClassFolder)
+        assert child_folder.bases == ["pkg.BaseFolder"]
+        assert len(child_folder.mro()) == 1
+        assert child_folder.mro()[0] is base.classfile
+        assert "BaseProp" in child_folder.inherited_members
+        assert "externalMethod" in child_folder.inherited_members
+
+    def test_class_inherits_from_regular_class_and_method_only_classfolder(self, tmp_path):
+        """Regular Class bases, method-only @ClassFolder (classfile=None), and KeyError bases."""
+        self._write(
+            tmp_path / "+pkg" / "PlainBase.m",
+            "classdef PlainBase\n    properties\n        PlainProp\n    end\nend\n",
+        )
+        self._write(
+            tmp_path / "+pkg" / "@MethodOnly" / "helper.m",
+            "function helper(obj)\nend\n",
+        )
+        self._write(
+            tmp_path / "+pkg" / "SubOfPlain.m",
+            "classdef SubOfPlain < pkg.PlainBase & pkg.MethodOnly\nend\n",
+        )
+
+        collection = PathsCollection([tmp_path], recursive=True, working_directory=tmp_path)
+
+        method_only = collection.get_member("pkg.MethodOnly")
+        assert isinstance(method_only, ClassFolder)
+        assert method_only.classfile is None
+        assert method_only.bases == []
+        assert method_only.mro() == []
+
+        plain_base = collection.get_member("pkg.PlainBase")
+        sub = collection.get_member("pkg.SubOfPlain")
+        assert isinstance(sub, Class)
+        assert sub.mro() == [plain_base]
+        assert "PlainProp" in sub.inherited_members
+
+        # Exercise resolved_bases when get_member raises KeyError.
+        class _RaisingCollection:
+            def get_member(self, name: str):
+                raise KeyError(name)
+
+        orphan = Class(
+            "Orphan",
+            bases=["MissingBase"],
+            paths_collection=_RaisingCollection(),
+        )
+        assert orphan.resolved_bases == []

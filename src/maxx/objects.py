@@ -801,15 +801,25 @@ class Class(PathMixin, Object):
                     resolved_base = resolved_base.target
             except (CyclicAliasError, KeyError):
                 logger.debug(
-                    "Base class %s is not loaded, or not static, it cannot be resolved", base
+                    "Base class {} is not loaded, or not static, it cannot be resolved", base
                 )
             else:
-                resolved_bases.append(resolved_base)
+                if resolved_base is None:
+                    logger.debug(
+                        "Base class {} is not loaded, or not static, it cannot be resolved", base
+                    )
+                else:
+                    resolved_bases.append(resolved_base)
         return resolved_bases
 
     def _mro(self, seen: tuple[str, ...] = ()) -> list[Class]:
         seen = (*seen, self.path)
-        bases: list[Class] = [base for base in self.resolved_bases if isinstance(base, Class)]
+        bases: list[Class] = []
+        for base in self.resolved_bases:
+            if isinstance(base, Class):
+                bases.append(base)
+            elif isinstance(base, ClassFolder) and base.classfile is not None:
+                bases.append(base.classfile)
         if not bases:
             return [self]
         for base in bases:
@@ -874,11 +884,24 @@ class ClassFolder(Folder):
         return self.classfile.constructor
 
     @property
+    def bases(self) -> list[str]:
+        """The base classes of this class."""
+        if self.classfile is None:
+            return []
+        return self.classfile.bases
+
+    @property
     def resolved_bases(self) -> list[Object]:
         """The resolved bases of this class."""
         if self.classfile is None:
             return []
         return self.classfile.resolved_bases
+
+    def mro(self) -> list[Class]:
+        """Return a list of classes in order corresponding to MATLAB's MRO."""
+        if self.classfile is None:
+            return []
+        return self.classfile.mro()
 
     @property
     def inherited_members(self) -> dict[str, Alias]:
