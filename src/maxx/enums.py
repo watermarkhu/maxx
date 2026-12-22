@@ -17,7 +17,7 @@ class Kind(str, Enum):
     """namespaces"""
     CLASS = "class"
     """Classes."""
-    ENUMERATION = "class"
+    ENUMERATION = "enumeration"
     """Class enumeration"""
     FUNCTION = "function"
     """Functions and methods."""

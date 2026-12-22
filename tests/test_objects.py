@@ -609,6 +609,22 @@ class TestEnumerationAdvanced:
         str_repr = str(enum)
         assert "EnumValue" in str_repr or str_repr is not None
 
+    def test_enumeration_kind_distinct_from_class(self):
+        """Enumeration has its own Kind distinct from Class."""
+        assert Kind.ENUMERATION is not Kind.CLASS
+        assert Kind.ENUMERATION.value == "enumeration"
+
+        cls = Class(name="MyEnum", filepath=Path("/path/to/MyEnum.m"))
+        enum = Enumeration(name="Red", parent=cls)
+        cls.members["Red"] = enum
+
+        assert enum.is_enumeration is True
+        assert enum.is_class is False
+        assert cls.is_class is True
+        assert cls.is_enumeration is False
+        assert list(cls.enumerations.keys()) == ["Red"]
+        assert cls.classes == {}
+
 
 class TestPropertyAdvanced:
     """Advanced tests for Property class."""
