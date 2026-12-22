@@ -424,8 +424,9 @@ def test_parse_getter_setter_class(test_files_dir):
     # Check dependent property
     assert "ComputedValue" in model.members
     computed_prop = model.members["ComputedValue"]
-    # Note: Dependent attribute may not be parsed - check if property exists
-    assert computed_prop is not None
+    assert isinstance(computed_prop, Property)
+    assert computed_prop.Dependent is True
+    assert "Dependent" in computed_prop.attributes
 
     # Check for getter and setter methods - they might be parsed separately
     # or linked to the property
@@ -443,6 +444,7 @@ def test_parse_getter_setter_class(test_files_dir):
     internal_prop = model.members["InternalValue"]
     assert isinstance(internal_prop, Property)
     assert internal_prop.Access == AccessKind.private
+    assert internal_prop.Dependent is False
 
 
 def test_parse_block_comment_function(test_files_dir):
