@@ -512,7 +512,7 @@ class FileParser(object):
                     "AbortSet",
                     "Abstract",
                     "Constant",
-                    "Dependant",
+                    "Dependent",
                     "GetObservable",
                     "Hidden",
                     "NonCopyable",
