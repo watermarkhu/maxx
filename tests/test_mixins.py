@@ -540,16 +540,16 @@ class TestObjectAliasMixin:
         assert "class1" not in properties
 
     def test_enumerations_property(self):
-        """Test the enumerations property."""
+        """Test the enumerations property is distinct from classes."""
 
-        # Note: KIND.CLASS and KIND.ENUMERATION have the same value "class"
-        # so we use FUNCTION to test the filtering
         class TestClass(ObjectAliasMixin):
             def __init__(self):
                 enum_obj = MockObject.cast("enum1", Kind.ENUMERATION)
+                class_obj = MockObject.cast("class1", Kind.CLASS)
                 function_obj = MockObject.cast("func1", Kind.FUNCTION)
                 self.members = {
                     "enum1": enum_obj,
+                    "class1": class_obj,
                     "func1": function_obj,
                 }
                 self.inherited_members = {}
@@ -557,7 +557,9 @@ class TestObjectAliasMixin:
 
         obj = TestClass()
         enumerations = obj.enumerations
-        # Enumerations property uses all_members which for non-class returns members
-        # and filters where kind is Kind.ENUMERATION
+        classes = obj.classes
         assert "enum1" in enumerations
+        assert "class1" not in enumerations
         assert "func1" not in enumerations
+        assert "class1" in classes
+        assert "enum1" not in classes

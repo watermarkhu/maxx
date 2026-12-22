@@ -339,6 +339,11 @@ class Object(ObjectAliasMixin):
         return self.kind is Kind.CLASS
 
     @property
+    def is_enumeration(self) -> bool:
+        """Whether this object is an enumeration."""
+        return self.kind is Kind.ENUMERATION
+
+    @property
     def is_function(self) -> bool:
         """Whether this object is a function."""
         return self.kind is Kind.FUNCTION
