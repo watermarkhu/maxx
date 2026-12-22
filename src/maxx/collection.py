@@ -587,6 +587,16 @@ class PathsCollection:
         union of its members, and genuine same-name clashes resolve first-wins,
         silently.
         """
+        if target.docstring is None and other.docstring is not None:
+            target.docstring = Docstring(
+                other.docstring.value,
+                lineno=other.docstring.lineno,
+                endlineno=other.docstring.endlineno,
+                parent=cast(GriffeObject | None, target),
+                parser=other.docstring.parser,
+                parser_options=other.docstring.parser_options,
+            )
+
         for name, member in other.members.items():
             member_obj = member.target if isinstance(member, Alias) else member
             if name not in target.members:

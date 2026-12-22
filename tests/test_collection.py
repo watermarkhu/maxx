@@ -548,6 +548,59 @@ class TestNamespaceMerging:
         # libA precedes libB on the search path, so its Same wins the clash.
         assert pkg.members["Same"].filepath == tmp_path / "libA" / "+pkg" / "Same.m"
 
+    def test_merged_namespace_preserves_docstring_first_wins(self, tmp_path):
+        """A merged namespace keeps the first contributor's docstring without mutating contributors."""
+        self._write(tmp_path / "libA" / "+pkg" / "README.md", "# Package A\nFirst root docs.")
+        self._write(tmp_path / "libA" / "+pkg" / "Alpha.m", "classdef Alpha\nend\n")
+        self._write(tmp_path / "libB" / "+pkg" / "README.md", "# Package B\nSecond root docs.")
+        self._write(tmp_path / "libB" / "+pkg" / "Beta.m", "classdef Beta\nend\n")
+
+        collection = PathsCollection(
+            [tmp_path / "libA", tmp_path / "libB"],
+            recursive=True,
+            working_directory=tmp_path,
+        )
+
+        pkg = collection.get_member("+pkg")
+        assert pkg.docstring is not None
+        assert "First root docs." in pkg.docstring.value
+        assert pkg.docstring.parent is pkg
+
+        # Contributor docstrings remain parented to their own namespace objects.
+        contrib_a = collection._objects[tmp_path / "libA" / "+pkg"].target
+        assert contrib_a.docstring is not None
+        assert contrib_a.docstring.parent is contrib_a
+
+        # Removing libA falls back to libB's docstring.
+        collection.rmpath(tmp_path / "libA")
+        pkg_after = collection.get_member("+pkg")
+        assert pkg_after.docstring is not None
+        assert "Second root docs." in pkg_after.docstring.value
+
+    def test_merged_namespace_falls_back_to_later_contributor_docstring(self, tmp_path):
+        """When the first contributor has no docstring, a later contributor's docstring is used."""
+        self._write(tmp_path / "libA" / "+pkg" / "Alpha.m", "classdef Alpha\nend\n")
+        self._write(tmp_path / "libB" / "+pkg" / "README.md", "# Package B\nFallback docs.")
+        self._write(tmp_path / "libB" / "+pkg" / "Beta.m", "classdef Beta\nend\n")
+        self._write(tmp_path / "libA" / "+pkg" / "+sub" / "One.m", "classdef One\nend\n")
+        self._write(tmp_path / "libB" / "+pkg" / "+sub" / "README.md", "# Subpackage docs.")
+        self._write(tmp_path / "libB" / "+pkg" / "+sub" / "Two.m", "classdef Two\nend\n")
+
+        collection = PathsCollection(
+            [tmp_path / "libA", tmp_path / "libB"],
+            recursive=True,
+            working_directory=tmp_path,
+        )
+
+        pkg = collection.get_member("+pkg")
+        assert pkg.docstring is not None
+        assert "Fallback docs." in pkg.docstring.value
+
+        sub = pkg.members["sub"]
+        assert sub.docstring is not None
+        assert "Subpackage docs." in sub.docstring.value
+        assert sub.docstring.parent is sub
+
 
 class TestNamespaceAtRelativeRoot:
     """A +namespace folder directly under a relative '.' root must not crash.
